@@ -40,6 +40,10 @@ It encodes the full studio process: client intake → art direction (14 style bi
 
 ## 🌐 Live demos (GitHub Pages)
 
+[![Try Pro 3D Animator on Socialistic](https://socialistic.ai/api/embed/ai-3d-animator-skill-4b2a78?lang=en)](https://socialistic.ai/en/skill/ai-3d-animator-skill-4b2a78?utm_source=github&utm_medium=readme&utm_campaign=20261204-3d-modeling-social-skills&utm_content=badge)
+
+Or [run the 7-stage 3D animation workflow in your browser](https://socialistic.ai/en/skill/ai-3d-animator-skill-4b2a78?utm_source=github&utm_medium=readme&utm_campaign=20261204-3d-modeling-social-skills&utm_content=hyperlink) directly (intake, 14 art styles, timing sheet, and QA — no local server, Playwright, or Blender setup required).
+
 > **[▶ Open the demo gallery](https://matinsizen.github.io/ai-3d-animator-skill/)** — every example model runs interactively in your browser, plus the **Style Lab** showing one subject art-directed 14 different ways.
 
 | | | |
