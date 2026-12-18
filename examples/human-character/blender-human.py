@@ -11,6 +11,20 @@
 
 import bpy, math, sys
 
+
+def anim_fcurves(obj):
+    """F-curves of obj's action. Blender 5 removed Action.fcurves (layered actions),
+    so read them through the action slot there; Blender 3.x/4.x still have action.fcurves."""
+    ad = obj.animation_data
+    if ad is None or ad.action is None:
+        return []
+    act = ad.action
+    if hasattr(act, 'fcurves'):                       # Blender 3.x / 4.x
+        return list(act.fcurves)
+    from bpy_extras import anim_utils                 # Blender 4.4+ (layered actions)
+    cb = anim_utils.action_get_channelbag_for_slot(act, ad.action_slot)
+    return list(cb.fcurves) if cb else []
+
 # ── argv ─────────────────────────────────────────────────────────────────────
 def get_args():
     rest = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
@@ -153,21 +167,21 @@ bpy.context.view_layer.objects.active = cam
 def key_rot(obj, frame, euler, interp='BEZIER', easing='AUTO'):
     obj.rotation_euler = euler
     obj.keyframe_insert('rotation_euler', frame=frame)
-    for fc in obj.animation_data.action.fcurves:
+    for fc in anim_fcurves(obj):
         for k in fc.keyframe_points:
             if abs(k.co[0] - frame) < 0.01:
                 k.interpolation, k.easing = interp, easing
 
 def loop_modifiers(obj):
-    for fc in obj.animation_data.action.fcurves:
+    for fc in anim_fcurves(obj):
         m = fc.modifiers.new('CYCLES')
-        m.mode = 'REPEAT_AFTER'
+        m.mode_after = 'REPEAT'
         m.frame_end = FRAME_END - 1
 
 def key_scale(obj, frame, s, easing='AUTO'):
     obj.scale = (s, s, s) if isinstance(s, float) else s
     obj.keyframe_insert('scale', frame=frame)
-    for fc in obj.animation_data.action.fcurves:
+    for fc in anim_fcurves(obj):
         for k in fc.keyframe_points:
             if abs(k.co[0] - frame) < 0.01:
                 k.interpolation, k.easing = 'BEZIER', easing
@@ -219,8 +233,13 @@ w, h = ARGS['res'].split('x')
 scene.render.resolution_x, scene.render.resolution_y = int(w), int(h)
 scene.render.fps = FPS
 scene.frame_start, scene.frame_end = 1, FRAME_END
-scene.render.engine = 'BLENDER_EEVEE_NEXT' if hasattr(bpy.types, 'SceneEEVEE') and bpy.app.version >= (4, 2) else 'BLENDER_EEVEE'
+try:
+    scene.render.engine = 'BLENDER_EEVEE_NEXT'      # Blender 4.2-4.5
+except TypeError:
+    scene.render.engine = 'BLENDER_EEVEE'           # Blender 3.x and 5.x
 scene.view_settings.view_transform = 'Standard'
+if hasattr(scene.render.image_settings, 'media_type'):    # Blender 5: pick video before FFMPEG
+    scene.render.image_settings.media_type = 'VIDEO'
 scene.render.image_settings.file_format = 'FFMPEG'
 scene.render.ffmpeg.format = 'MPEG4'
 scene.render.ffmpeg.codec = 'H264'

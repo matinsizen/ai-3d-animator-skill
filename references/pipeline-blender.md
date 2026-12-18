@@ -7,7 +7,7 @@ blender -b -P scene.py -- --res 1920x1080 --fps 30 --secs 8 --out ./out.mp4 --sa
 #            └ everything after `--` is passed to your script
 ```
 
-Works with Blender **3.6 LTS through 4.5** (the material helper below maps renamed inputs across versions). Prefer the Cycles renderer in headless — EEVEE needs a GPU/OpenGL context that often doesn't exist on render servers.
+Works with Blender **3.6 LTS through 5.x** (the material helper below maps renamed inputs across versions; for Blender 5, read F-curves with `anim_fcurves()` in §6 and pick video output as in §8). Prefer the Cycles renderer in headless — EEVEE needs a GPU/OpenGL context that often doesn't exist on render servers.
 
 **Table of contents**
 1. [Script skeleton](#1-script-skeleton) · 2. [Scene & modeling recipes](#2-scene--modeling-recipes) · 3. [Materials](#3-materials) · 4. [Lighting rigs](#4-lighting-rigs) · 5. [Camera](#5-camera) · 6. [Animation & easing control](#6-animation--easing-control) · 7. [Physics quick wins](#7-physics-quick-wins) · 8. [Render settings & MP4](#8-render-settings--mp4) · 9. [Lookdev protocol](#9-lookdev-protocol--iteration) · 10. [Error table](#10-common-background-mode-errors)
@@ -130,7 +130,17 @@ blob.scale    = (1.05, 1.05, 0.97);   key(blob, 'scale',    51)   # overshoot
 blob.scale    = (1, 1, 1);            key(blob, 'scale',    57)   # settle → rest
 
 # — easing pass: natural S-curves everywhere —
-for fc in blob.animation_data.action.fcurves:
+def anim_fcurves(obj):                 # Blender 5 removed Action.fcurves (layered actions)
+    ad = obj.animation_data
+    if ad is None or ad.action is None:
+        return []
+    if hasattr(ad.action, 'fcurves'):  # Blender 3.x / 4.x
+        return list(ad.action.fcurves)
+    from bpy_extras import anim_utils  # Blender 4.4+: through the action slot
+    cb = anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
+    return list(cb.fcurves) if cb else []
+
+for fc in anim_fcurves(blob):
     for kp in fc.keyframe_points:
         kp.interpolation = 'BEZIER'
         kp.handle_left_type = kp.handle_right_type = 'AUTO_CLAMPED'
@@ -143,7 +153,7 @@ Scale keyframes assume the object origin is at its base (contact point) — `bpy
 **Pro life-hack — noise-modified breath:** add a `NOISE` fcurve modifier to scale-Z (strength 0.012, scale 8) for organic micro-motion on top of keys:
 
 ```python
-fz = blob.animation_data.action.fcurves.find('scale', index=2)
+fz = next(fc for fc in anim_fcurves(blob) if fc.data_path == 'scale' and fc.array_index == 2)
 n = fz.modifiers.new('NOISE'); n.strength = 0.012; n.scale = 8
 ```
 
@@ -172,7 +182,7 @@ S.cycles.device = 'CPU'                 # safe headless default; switch to 'GPU'
 S.cycles.samples = a.samples            # 64 draft / 96–128 delivery / 256 glass+product
 S.cycles.use_denoising = True
 S.render.resolution_x, S.render.resolution_y = W, H
-S.render.fps = a.fps; S.render.frame_start = 0; S.render.frame_end = int(a.secs * a.fps)
+S.render.fps = a.fps; S.frame_start = 0; S.frame_end = int(a.secs * a.fps)
 
 vt = S.view_settings
 vt.view_transform = 'AgX' if 'AgX' in {v.identifier for v in vt.bl_rna.properties['view_transform'].enum_items} else 'Filmic'
@@ -180,6 +190,8 @@ vt.look = next((v.identifier for v in vt.bl_rna.properties['look'].enum_items
                 if 'Medium High Contrast' in v.identifier), 'None')
 
 img = S.render.image_settings
+if hasattr(img, 'media_type'):         # Blender 5: choose video before FFMPEG
+    img.media_type = 'VIDEO'
 img.file_format = 'FFMPEG'; img.color_mode = 'RGB'
 ff = S.render.ffmpeg
 ff.format = 'MPEG4'; ff.codec = 'H264'; ff.constant_rate_factor = 'HIGH'; ff.ffmpeg_preset = 'GOOD'

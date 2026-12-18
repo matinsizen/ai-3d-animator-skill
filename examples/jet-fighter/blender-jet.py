@@ -9,6 +9,21 @@
 
 import bpy, math, sys
 
+
+def anim_fcurves(obj):
+    """F-curves of obj's action. Blender 5 removed Action.fcurves (layered actions),
+    so read them through the action slot there; Blender 3.x/4.x still have action.fcurves."""
+    ad = obj.animation_data
+    if ad is None or ad.action is None:
+        return []
+    act = ad.action
+    if hasattr(act, 'fcurves'):                       # Blender 3.x / 4.x
+        return list(act.fcurves)
+    from bpy_extras import anim_utils                 # Blender 4.4+ (layered actions)
+    cb = anim_utils.action_get_channelbag_for_slot(act, ad.action_slot)
+    return list(cb.fcurves) if cb else []
+
+
 def get_args():
     rest = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     out = {'secs': 8.0, 'fps': 30, 'res': '1280x720', 'render': False}
@@ -122,7 +137,7 @@ for o in bpy.context.scene.objects:
 # clouds (far outside the flight circle)
 for i, (x, y, z, s) in enumerate([(-15, 3.5, -6, 1.7), (16, 5, -4, 2.3), (-12, 5.5, 11, 1.4), (14, 2, 12, 1.2), (1, 7.5, -16, 2.8)]):
     for j, (dx, dy, r) in enumerate([(0, 0, 0.8), (0.8, 0, 0.6), (-0.8, 0, 0.62)]):
-        bpy.ops.mesh.primitive_icosphere_add(subdivisions=1, radius=r * s, location=(x + dx * s, y, z + dy))
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=r * s, location=(x + dx * s, y, z + dy))
         c = bpy.context.object; c.name = f'cloud_{i}_{j}'
         c.data.materials.append(M_CLOUD)
 
@@ -158,7 +173,7 @@ for i in range(steps + 1):
     cam.location = ((R + 4.2) * math.sin(th + 0.55), (R + 4.2) * math.cos(th + 0.55), 2.4)
     cam.keyframe_insert('location', frame=f)
     # aim camera at the jet via a Track To constraint instead of keys
-for fc in jet.animation_data.action.fcurves:
+for fc in anim_fcurves(jet):
     for k in fc.keyframe_points:
         k.interpolation = 'LINEAR'          # constant circular motion is legal here
 
@@ -170,8 +185,8 @@ for i, fl in enumerate(flames):
     for j, s in enumerate([1.0, 1.35, 0.9, 1.25]):
         fl.scale = (1, s, 1)
         fl.keyframe_insert('scale', frame=1 + int(j * FRAME_END / 4))
-    for fc in fl.animation_data.action.fcurves:
-        m = fc.modifiers.new('CYCLES'); m.mode = 'REPEAT_AFTER'; m.frame_end = FRAME_END - 1
+    for fc in anim_fcurves(fl):
+        m = fc.modifiers.new('CYCLES'); m.mode_after = 'REPEAT'; m.frame_end = FRAME_END - 1
         for k in fc.keyframe_points: k.interpolation = 'SINE'
 
 # ── render settings ──────────────────────────────────────────────────────────
@@ -179,7 +194,12 @@ w, h = ARGS['res'].split('x')
 scene.render.resolution_x, scene.render.resolution_y = int(w), int(h)
 scene.render.fps = FPS
 scene.frame_start, scene.frame_end = 1, FRAME_END
-scene.render.engine = 'BLENDER_EEVEE_NEXT' if bpy.app.version >= (4, 2) else 'BLENDER_EEVEE'
+try:
+    scene.render.engine = 'BLENDER_EEVEE_NEXT'      # Blender 4.2-4.5
+except TypeError:
+    scene.render.engine = 'BLENDER_EEVEE'           # Blender 3.x and 5.x
+if hasattr(scene.render.image_settings, 'media_type'):    # Blender 5: pick video before FFMPEG
+    scene.render.image_settings.media_type = 'VIDEO'
 scene.render.image_settings.file_format = 'FFMPEG'
 scene.render.ffmpeg.format = 'MPEG4'
 scene.render.ffmpeg.codec = 'H264'

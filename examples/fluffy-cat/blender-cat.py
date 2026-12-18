@@ -8,6 +8,21 @@
 
 import bpy, math, sys
 
+
+def anim_fcurves(obj):
+    """F-curves of obj's action. Blender 5 removed Action.fcurves (layered actions),
+    so read them through the action slot there; Blender 3.x/4.x still have action.fcurves."""
+    ad = obj.animation_data
+    if ad is None or ad.action is None:
+        return []
+    act = ad.action
+    if hasattr(act, 'fcurves'):                       # Blender 3.x / 4.x
+        return list(act.fcurves)
+    from bpy_extras import anim_utils                 # Blender 4.4+ (layered actions)
+    cb = anim_utils.action_get_channelbag_for_slot(act, ad.action_slot)
+    return list(cb.fcurves) if cb else []
+
+
 def get_args():
     rest = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     out = {'secs': 8.0, 'fps': 30, 'res': '1280x720', 'render': False}
@@ -124,11 +139,11 @@ phases = [                                              # (frame, z, squash_y)
 ]
 for (f, z, s) in phases:
     key_cat(f, z, 1 / math.sqrt(s), s)
-for fc in cat.animation_data.action.fcurves:
+for fc in anim_fcurves(cat):
     for k in fc.keyframe_points:
         k.interpolation = 'BEZIER'
         if abs(k.co[0] - sec_to_frame(2.45)) < 2: k.interpolation = 'BACK'
-    m = fc.modifiers.new('CYCLES'); m.mode = 'REPEAT_AFTER'; m.frame_end = FRAME_END - 1
+    m = fc.modifiers.new('CYCLES'); m.mode_after = 'REPEAT'; m.frame_end = FRAME_END - 1
 
 # tail sine — keys + cycles
 for i, t in enumerate(tail):
@@ -138,8 +153,8 @@ for i, t in enumerate(tail):
         t.location = (0.02 * math.sin(ph) * (i / 5), -0.62 - i * 0.11 * math.cos(i * 0.7) + 0.05 * i / 5,
                       0.30 + i * 0.032 + 0.03 * math.sin(ph))
         t.keyframe_insert('location', frame=f)
-    for fc in t.animation_data.action.fcurves:
-        m = fc.modifiers.new('CYCLES'); m.mode = 'REPEAT_AFTER'; m.frame_end = FRAME_END - 1
+    for fc in anim_fcurves(t):
+        m = fc.modifiers.new('CYCLES'); m.mode_after = 'REPEAT'; m.frame_end = FRAME_END - 1
         for k in fc.keyframe_points: k.interpolation = 'SINE'
 
 # blink
@@ -149,16 +164,21 @@ for i, f in enumerate([sec_to_frame(1.8), sec_to_frame(1.9), sec_to_frame(2.0)])
         eye.scale = (1, 1, 1 if i % 2 == 0 else 0.12)
         eye.keyframe_insert('scale', frame=f)
 for s in (-1, 1):
-    for fc in bpy.data.objects[f'eye_{s}'].animation_data.action.fcurves:
-        m = fc.modifiers.new('CYCLES'); m.mode = 'REPEAT_AFTER'; m.frame_end = FRAME_END - 1
+    for fc in anim_fcurves(bpy.data.objects[f'eye_{s}']):
+        m = fc.modifiers.new('CYCLES'); m.mode_after = 'REPEAT'; m.frame_end = FRAME_END - 1
 
 # ── render ───────────────────────────────────────────────────────────────────
 w, h = ARGS['res'].split('x')
 scene.render.resolution_x, scene.render.resolution_y = int(w), int(h)
 scene.render.fps = FPS
 scene.frame_start, scene.frame_end = 1, FRAME_END
-scene.render.engine = 'BLENDER_EEVEE_NEXT' if bpy.app.version >= (4, 2) else 'BLENDER_EEVEE'
+try:
+    scene.render.engine = 'BLENDER_EEVEE_NEXT'      # Blender 4.2-4.5
+except TypeError:
+    scene.render.engine = 'BLENDER_EEVEE'           # Blender 3.x and 5.x
 scene.view_settings.view_transform = 'Standard'
+if hasattr(scene.render.image_settings, 'media_type'):    # Blender 5: pick video before FFMPEG
+    scene.render.image_settings.media_type = 'VIDEO'
 scene.render.image_settings.file_format = 'FFMPEG'
 scene.render.ffmpeg.format = 'MPEG4'; scene.render.ffmpeg.codec = 'H264'
 scene.render.filepath = f'./cat-hop_{w}x{h}_{FPS}fps'
